@@ -112,6 +112,9 @@ footer a{color:var(--muted)}
 
   <section class="card sky hide" id="wx" title="Tap for the hour-by-hour forecast"></section>
   <section class="card hide" id="compass"></section>
+  <section class="card hide" id="daylight"></section>
+  <section class="card hide" id="flood"></section>
+  <section class="card hide" id="notices"></section>
 
   <section class="card">
     <div class="row"><span>Official EA board</span><b id="official">…</b></div>
@@ -182,12 +185,52 @@ function render(s) {
       <small style="color:#fff;opacity:.85" id="wxHint">Tap for the next 12 hours</small>`;
   }
   if (aw?.current?.windDir != null) renderCompass(aw.current); else $("compass").classList.add("hide");
+  renderDaylight(aw?.daylight); renderFlood(s.riverLevel); renderNotices(s.closures);
   const o = s.official?.sunbury ?? "not available";
   $("official").textContent = o;
 
   drawChart(s);
   $("gauges").innerHTML = (s.gauges ?? []).map((g) => `<div class="row"><span>${esc(g.name)}</span><b>${g.value == null ? "–" : g.unit === "m" ? g.value.toFixed(2) + " m" : Math.round(g.value) + " m³/s"} ${g.trend === "rising" ? "↑" : g.trend === "falling" ? "↓" : ""}</b></div>`).join("");
 }
+// ---------- 1.2: daylight, flood watch, river notices ----------
+const tLondon = (iso) => iso ? new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" }) : "–";
+function renderDaylight(d) {
+  const el = $("daylight"); if (!d) { el.classList.add("hide"); return; }
+  el.classList.remove("hide");
+  const cell = (l, v, i) => `<div style="display:flex;gap:10px;align-items:center"><span style="font-size:26px">${i}</span><div><small>${l}</small><br><b style="font-size:20px">${v}</b></div></div>`;
+  el.innerHTML = `<h3 style="margin:0 0 10px">Daylight today</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    ${cell("First light", tLondon(d.firstLight), "🌅")}${cell("Sunrise", tLondon(d.sunrise), "☀️")}${cell("Sunset", tLondon(d.sunset), "🌇")}${cell("Last light", tLondon(d.lastLight), "🌙")}</div>`;
+}
+function renderFlood(r) {
+  const el = $("flood"); if (!r) { el.classList.add("hide"); return; }
+  el.classList.remove("hide");
+  const st = { "near-record": ["Near the 2014 record", "#d7262e"], high: ["High", "#e07b00"], "above-normal": ["Above normal", "#b08500"], normal: ["Normal", "#2e9b5f"] }[r.status] ?? ["Normal", "#2e9b5f"];
+  const top = Math.max(r.record * 1.1, r.value * 1.05), pc = (v) => Math.min(100, Math.max(0, (v / top) * 100));
+  const cm = Math.round(Math.abs(r.change6h) * 100), yr = String(r.recordDate).slice(0, 4);
+  const trend = r.trend === "rising" ? `↗ Rising · up ${cm} cm in 6 hours` : r.trend === "falling" ? `↘ Falling · down ${cm} cm in 6 hours` : "→ Steady over the last 6 hours";
+  el.innerHTML = `<h3 style="margin:0 0 6px">River level · flood watch</h3>
+    <div style="display:flex;align-items:baseline;gap:10px"><b style="font-size:34px">${r.value.toFixed(2)} m</b><b style="font-size:20px;color:${st[1]}">${st[0]}</b></div>
+    <div style="font-weight:600;margin:4px 0 10px">${trend}</div>
+    <div style="position:relative;height:40px">
+      <div style="position:absolute;top:6px;left:0;right:0;height:14px;border-radius:7px;background:#e4e8ee"></div>
+      <div style="position:absolute;top:6px;left:0;width:${Math.max(4, pc(r.value))}%;height:14px;border-radius:7px;background:${st[1]}"></div>
+      <div style="position:absolute;top:0;left:${pc(r.normalHigh)}%;width:2px;height:26px;background:#5b6675"></div>
+      <div style="position:absolute;top:0;left:${pc(r.record)}%;width:2px;height:26px;background:#d7262e"></div>
+      <small style="position:absolute;top:26px;left:calc(${pc(r.normalHigh)}% - 22px);font-size:12px">Normal</small>
+      <small style="position:absolute;top:26px;left:calc(${pc(r.record)}% - 40px);font-size:12px;color:#d7262e">${yr} record</small>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Measured at Molesey Lock, on our stretch of the river. Normal is up to ${r.normalHigh.toFixed(2)} m; the highest on record was ${r.record.toFixed(2)} m in ${yr}.</p>`;
+}
+function renderNotices(c) {
+  const el = $("notices"); if (!c) { el.classList.add("hide"); return; }
+  el.classList.remove("hide");
+  const items = (c.items ?? []).slice(0, 5);
+  el.innerHTML = `<h3 style="margin:0 0 8px">River notices near us</h3>` +
+    (items.length ? items.map((i) => `<div style="padding:8px 0;border-bottom:1px solid #eef1f5"><b style="font-size:18px">${esc(i.where)}</b><br><small><b>${esc(i.when)}</b></small><br>${esc(i.what)}</div>`).join("")
+      : `<p>No closures or restrictions near us right now.</p>`) +
+    `<p style="margin:10px 0 0"><a href="${esc(c.url)}" target="_blank" rel="noopener">All notices on GOV.UK</a></p>`;
+}
+
 // ---------- Wind direction + live compass ----------
 const PTS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
 const PWORDS = ["north","north-north-east","north-east","east-north-east","east","east-south-east","south-east","south-south-east","south","south-south-west","south-west","west-south-west","west","west-north-west","north-west","north-north-west"];
