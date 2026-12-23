@@ -85,7 +85,7 @@ footer a{color:var(--muted)}
   </section>
 
   <button class="btn primary" id="speak">🔊 Read it out to me</button>
-  <a class="btn wa" id="share" target="_blank" rel="noopener">💬 Share with the island group</a>
+  <a class="btn wa" id="share" target="_blank" rel="noopener">💬 Share the update</a>
 
   <section class="card install hide" id="installCard">
     <h3>📲 Put it on your Home screen</h3>
@@ -111,6 +111,7 @@ footer a{color:var(--muted)}
   <section class="card warn severe hide" id="floodCard"></section>
 
   <section class="card sky hide" id="wx" title="Tap for the hour-by-hour forecast"></section>
+  <section class="card hide" id="compass"></section>
 
   <section class="card">
     <div class="row"><span>Official EA board</span><b id="official">…</b></div>
@@ -176,16 +177,51 @@ function render(s) {
   if (aw?.current) {
     const c = aw.current, [ic, words] = wx(c.condition, c.daylight);
     const el = $("wx"); el.classList.remove("hide"); el.style.background = SKY(c.condition, c.daylight);
-    el.innerHTML = `<div class="big"><span class="ic">${ic}</span><span class="temp">${c.tempC}°</span><div><b style="font-size:22px">${words}</b><br>Wind ${c.windMph} mph, gusts ${c.gustMph}</div></div>
+    el.innerHTML = `<div class="big"><span class="ic">${ic}</span><span class="temp">${c.tempC}°</span><div><b style="font-size:22px">${words}</b><br>Wind ${c.windDir != null ? `<span style="display:inline-block;transform:rotate(${c.windDir + 180}deg)">↑</span> ${PTS[cIdx(c.windDir)]} ` : ""}${c.windMph} mph, gusts ${c.gustMph}</div></div>
       <div class="hours hide" id="hrs">${(aw.hourly ?? []).map((h) => `<div>${hm(h.time)}<b>${wx(h.condition, h.daylight)[0]}</b>${h.tempC}°<br>💧${h.rainPct}%</div>`).join("")}</div>
       <small style="color:#fff;opacity:.85" id="wxHint">Tap for the next 12 hours</small>`;
   }
+  if (aw?.current?.windDir != null) renderCompass(aw.current); else $("compass").classList.add("hide");
   const o = s.official?.sunbury ?? "not available";
   $("official").textContent = o;
 
   drawChart(s);
   $("gauges").innerHTML = (s.gauges ?? []).map((g) => `<div class="row"><span>${esc(g.name)}</span><b>${g.value == null ? "–" : g.unit === "m" ? g.value.toFixed(2) + " m" : Math.round(g.value) + " m³/s"} ${g.trend === "rising" ? "↑" : g.trend === "falling" ? "↓" : ""}</b></div>`).join("");
 }
+// ---------- Wind direction + live compass ----------
+const PTS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const PWORDS = ["north","north-north-east","north-east","east-north-east","east","east-south-east","south-east","south-south-east","south","south-south-west","south-west","west-south-west","west","west-north-west","north-west","north-north-west"];
+const cIdx = (d) => Math.round((((d % 360) + 360) % 360) / 22.5) % 16;
+let windDir = null, heading = null;
+function renderCompass(c) {
+  windDir = c.windDir;
+  const ticks = Array.from({ length: 72 }, (_, i) => `<line x1="0" y1="${i % 6 ? -104 : -98}" x2="0" y2="-110" stroke="#8a93a6" stroke-width="${i % 6 ? 1 : 2}" transform="rotate(${i * 5})"/>`).join("");
+  const letters = [["N", 0], ["E", 90], ["S", 180], ["W", 270]].map(([l, a]) => {
+    const r = a * Math.PI / 180, x = 84 * Math.sin(r), y = -84 * Math.cos(r);
+    return `<text class="cl" data-x="${x.toFixed(1)}" data-y="${y.toFixed(1)}" x="${x.toFixed(1)}" y="${(y + 9).toFixed(1)}" text-anchor="middle" font-size="26" font-weight="800" fill="${l === "N" ? "#c8102e" : "#14213d"}">${l}</text>`;
+  }).join("");
+  $("compass").classList.remove("hide");
+  $("compass").innerHTML = `<h3 style="margin:0 0 8px">Wind compass</h3>
+    <svg viewBox="-120 -120 240 240" width="250" height="250" style="display:block;margin:0 auto">
+      <g id="roseG"><circle r="110" fill="none" stroke="#c9ced8" stroke-width="2"/>${ticks}${letters}
+        <circle r="8" cy="-110" fill="#1e6fd9" transform="rotate(${windDir})"/></g>
+      <g id="arrowG"><path d="M0,-62 L22,-22 L8,-22 L8,52 L-8,52 L-8,-22 L-22,-22 Z" fill="#1e6fd9"/></g>
+    </svg>
+    <p style="text-align:center;font-size:20px;margin:8px 0 4px"><b>Wind from the ${PWORDS[cIdx(windDir)]}</b><br>${c.windMph} mph, gusts ${c.gustMph} mph</p>
+    <p class="muted" id="compassHint" style="text-align:center;margin:0">North is at the top. The blue dot shows where the wind is coming from.</p>`;
+  applyHeading();
+}
+function applyHeading() {
+  const h = heading ?? 0, rose = $("roseG"), arrow = $("arrowG");
+  if (!rose || windDir == null) return;
+  rose.setAttribute("transform", `rotate(${-h})`);
+  rose.querySelectorAll(".cl").forEach((t) => t.setAttribute("transform", `rotate(${h} ${t.dataset.x} ${t.dataset.y})`));
+  arrow.setAttribute("transform", `rotate(${windDir + 180 - h})`);
+  if (heading != null) $("compassHint").textContent = "Hold your phone flat. The compass turns with you, and the blue dot shows where the wind is coming from.";
+}
+window.addEventListener("deviceorientationabsolute", (e) => { if (e.alpha != null) { heading = (360 - e.alpha) % 360; applyHeading(); } });
+window.addEventListener("deviceorientation", (e) => { if (e.webkitCompassHeading != null) { heading = e.webkitCompassHeading; applyHeading(); } });
+
 function esc(t) { return String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function shareText(s) {
   const dot = { none: "🟢", amber: "🟠", red: "🔴" }[kind(s.state)];
